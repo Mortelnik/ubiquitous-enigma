@@ -36,6 +36,11 @@ training = [
   "pyarrow>=14",
   "huggingface-hub>=0.24",
 ]
+ensemble = [
+  "torch",
+  "pandas>=2.0",
+  "pyarrow>=14",
+]
 tts-windows = [
   "pywin32>=306; sys_platform == 'win32'",
 ]

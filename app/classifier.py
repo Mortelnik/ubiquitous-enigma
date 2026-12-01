@@ -61,5 +61,5 @@ def classify_text(text: str, model_path: Path | None = None) -> dict:
         "style": CLASS_NAMES[label],
         "confidence": float(probabilities[label]),
         "probability_official": float(probabilities[1]),
-        "model": "tfidf-logistic-regression",
+        "model": bundle.get("metadata", {}).get("model_type", "tfidf-logistic-regression"),
     }
