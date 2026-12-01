@@ -33,15 +33,15 @@ validation macro-F1, вес LR перебирается от 0 до 1 с шаг�
 для итоговой оценки. Веса разных запусков не обязаны совпадать на разных GPU;
 для сравнения сохраняйте окружение, порядок строк и исходные выборки.
 
-Для сравнения трёх ПК перенесите одни и те же `train.parquet`, `val.parquet`,
-`test.parquet` из `data/processed` и `models/style_classifier.joblib`, затем выполните:
+Для повторной проверки на текущем ПК используйте те же файлы в `data/processed`
+и `models/style_classifier.joblib`. Новый результат сохраните отдельно:
 
 ```powershell
-uv run --locked --extra ensemble python -m DZ_03.train_ensemble --epochs 8 --batch-size 256 --seed 42 --device cuda
+uv run --locked --extra ensemble python -m DZ_03.train_ensemble --epochs 8 --batch-size 256 --seed 42 --device cuda --out models/repro/local_repeat
 ```
 
-С каждого ПК сохраните `models/ensemble/comparison.json` и вывод `nvidia-smi`.
-Сравнивайте версии одного коммита с тем же `uv.lock`; новые метрики добавляйте в отчёт после проверки.
+Сравните `models/repro/local_repeat/comparison.json` с `models/ensemble/comparison.json`.
+Новые метрики добавляйте в отчёт после проверки.
 
 Для ноутбука установите `uv sync --locked --extra training --extra notebook --extra ensemble`
 и выберите kernel из `.venv`. Он использует тот же код обучения, строит confusion

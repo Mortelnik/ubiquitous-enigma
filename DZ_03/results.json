@@ -724,5 +724,27 @@
         }
       }
     }
+  },
+  "reproducibility_check": {
+    "recorded_on": "2026-12-01",
+    "scope": "Repeated training on the same PC; no comparison between GPUs.",
+    "reference_recorded_on": "2026-11-28",
+    "reference_model_sha256": "ba9c42f70e5c335fd25c02f6724a5d74dcc9105cfaa88ad45d91728e85ba71fa",
+    "repeat_model_sha256": "f8117ff8aa27938efa4258cd9bf97fbf997f118f2b3a639cbd9349e6e8c41125",
+    "checks_equal": {
+      "metadata": true,
+      "metrics": true,
+      "history": true,
+      "weight_grid": true,
+      "epochs": true,
+      "batch_size": true,
+      "test_error_analysis": true
+    },
+    "cnn_state_equal": true,
+    "lr_coefficients_equal": true,
+    "test_probabilities_equal": true,
+    "test_predictions_equal": true,
+    "maximum_test_probability_difference": 0.0,
+    "artifact_bytes_equal": false
   }
 }
