@@ -14,11 +14,39 @@ os.environ.setdefault("ENABLE_DIARIZATION", "false")
 import pytest
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.methods import GetMe, SendMessage
+from starlette.datastructures import Headers
+from starlette.formparsers import MultiPartParser
 
 from app.prompts import PROMPTS, get_prompt, render_prompt
 from bot import main
 from bot.config import BotSettings
 from bot import api_client, main
+
+
+def test_audio_upload_preserves_unicode_filename(monkeypatch):
+    async def verify():
+        filename = "🎧 ИИ защищают друг друга l ЪFM.mp3"
+        request = AsyncMock(return_value={"task_id": "job"})
+        monkeypatch.setattr(api_client, "_request", request)
+        await api_client.upload_audio(b"sample", filename, "style_classifier", "job")
+        payload = request.call_args.kwargs["data"]()
+        chunks = []
+
+        async def write(chunk):
+            chunks.append(bytes(chunk))
+
+        await payload.write(SimpleNamespace(write=write))
+
+        async def stream():
+            yield b"".join(chunks)
+
+        form = await MultiPartParser(Headers(dict(payload.headers)), stream()).parse()
+        try:
+            assert form["file"].filename == filename
+        finally:
+            await form.close()
+
+    asyncio.run(verify())
 
 def test_style_classifier_prompt_exists():
     assert "style_classifier" in PROMPTS
@@ -76,7 +104,7 @@ def test_bot_class_and_metrics_survive_long_previews():
     from bot.main import _format_result, MAX_REPLY_LEN
 
     text = _format_result({
-        "classification": {"style": "официальный", "confidence": 0.83},
+        "classification": {"style": "официальный", "confidence": 0.83, "model": "rubert-tiny2"},
         "metrics": {"duration_min": 8.8, "segments_count": 106,
                     "speakers_count": 1, "diarization_enabled": False,
                     "avg_logprob": -0.433, "whisper_model": "base",
@@ -85,9 +113,9 @@ def test_bot_class_and_metrics_survive_long_previews():
         "saved_notes": {"summary": "Встречи/саммари.md"},
     }, "style_classifier")
     assert "официальный" in text and "83.0%" in text
-    assert "106" in text and "-0.433" in text and "cuda / float16" in text
-    assert "голоса не разделялись" in text
-    assert "Спикеров: 1" not in text
+    assert "Модель классификации — RuBERT-tiny2" in text
+    assert "Модель распознавания речи — Faster-Whisper base (GPU)" in text
+    assert "-0.433" not in text
     assert "Встречи/саммари.md" in text
     assert len(text.encode("utf-16-le")) <= MAX_REPLY_LEN * 2
 

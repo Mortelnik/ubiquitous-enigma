@@ -66,46 +66,46 @@ def _format_result(result: dict, prompt_name: str) -> str:
     """Prioritize the class and metrics before bounded transcript/summary previews."""
     metrics = result.get("metrics") or {}
     classification = result.get("classification") or {}
-    lines = ["✅ Готово", f"⚙️ Роль: {prompt_name}"]
+    lines = ["✅ Обработка завершена"]
     if classification:
-        lines.append(f"🏷 Стиль: {classification.get('style', '—')}")
+        lines.append(f"🏷 Стиль речи — {classification['style']}")
+        model = classification.get("model")
+        names = {
+            "rubert-tiny2": "RuBERT-tiny2",
+            "tfidf-logistic-regression": "TF-IDF + логистическая регрессия",
+            "tfidf-lr-cnn-ensemble": "Ансамбль логистической регрессии и TextCNN",
+        }
+        lines.append(f"Модель классификации — {names.get(model, model) or 'название не записано'}")
         confidence = classification.get("confidence")
         if confidence is not None:
-            lines.append(f"Оценка классификатора: {confidence:.1%} (не измеренная точность)")
+            lines.append(f"Оценка выбранного класса — {confidence:.1%}. "
+                         "Чем ближе к 50%, тем менее однозначен прогноз.")
+    elif prompt_name == "style_classifier":
+        lines.append("Результат классификации отсутствует.")
     else:
-        lines.append("🏷 Стиль: не определялся. Выберите классификатор через /prompt.")
-    duration = metrics.get("duration_min")
-    if duration is not None:
-        lines.append(f"Длительность: {duration:.1f} мин · Сегментов: {metrics.get('segments_count', '—')}")
-    if metrics.get("diarization_enabled"):
-        lines.append(f"Спикеров: {metrics.get('speakers_count', '—')} · Silhouette: {metrics.get('silhouette', '—')}")
-        lines.append(f"Неизвестных спикеров: {metrics.get('unknown_speaker_pct', '—')}%")
-    elif "speakers_count" in metrics:
-        lines.append("Диаризация выключена; голоса не разделялись.")
-    for label, key in [("Whisper avg_logprob", "avg_logprob"),
-                       ("Оценка языка", "language_probability"),
-                       ("Удалено сегментов фильтром", "hallucinations_removed")]:
-        if metrics.get(key) is not None:
-            lines.append(f"{label}: {metrics[key]}")
-    if metrics.get("whisper_model"):
-        device = metrics.get("whisper_device") or metrics.get("device") or "—"
-        lines.append(f"Whisper: {metrics['whisper_model']} · {device} / {metrics.get('whisper_compute_type', '—')}")
-        lines.append("Fallback Whisper: " + ("да" if metrics.get("whisper_fallback_used") else "нет"))
-        if "whisper_cuda_available" in metrics:
-            lines.append("CUDA для Whisper: " + ("доступна" if metrics["whisper_cuda_available"] else "недоступна"))
-    time_sec = metrics.get("processing_time_sec")
-    if time_sec is not None:
-        ratio = metrics.get("processing_ratio")
-        extra = f", доля длительности записи: {ratio:.2f}" if ratio is not None else ""
-        lines.append(f"⏱ Обработано за {time_sec:.1f} с{extra}")
-    for label, key, limit in [("🎙 Транскрипт (фрагмент)", "transcript_preview", 650),
-                              ("📋 Результат (фрагмент)", "summary_preview", 650)]:
-        content = (result.get(key) or "").strip()
-        if content:
-            lines.append(f"{label}:\n{content[:limit]}" + ("…" if len(content) > limit else ""))
+        lines.append("Выбран режим краткого содержания. Для определения стиля используйте /prompt.")
+
+    if whisper := metrics.get("whisper_model"):
+        device = metrics.get("whisper_device") or metrics.get("device")
+        device_name = {"cuda": "GPU", "cpu": "CPU"}.get(device, device)
+        lines.append(f"Модель распознавания речи — Faster-Whisper {whisper}"
+                     + (f" ({device_name})" if device_name else ""))
+    if (time_sec := metrics.get("processing_time_sec")) is not None:
+        duration = metrics.get("duration_min")
+        audio_length = f" · аудио {duration:.1f} мин" if duration is not None else ""
+        lines.append(f"⏱ Обработано за {time_sec:.1f} с{audio_length}")
+
+    transcript = (result.get("transcript_preview") or "").strip()
+    if transcript:
+        lines.append(f"🎙 Автоматическая расшифровка (фрагмент)\n{transcript[:650]}")
+    summary = (result.get("summary_preview") or "").strip()
+    if summary:
+        summary_model = result.get("summary_model")
+        author = f", Ollama {summary_model}" if summary_model else ""
+        lines.append(f"📋 Краткое содержание (фрагмент{author})\n{summary[:650]}")
     notes = result.get("saved_notes") or {}
     if notes:
-        lines.append("📁 Заметки в Obsidian:\n" + "\n".join(notes.values()))
+        lines.append("📁 Файлы в Obsidian на сервере\n" + "\n".join(notes.values()))
     # Account for Telegram's UTF-16 length with emoji in user-provided text.
     return "\n\n".join(lines).encode("utf-16-le")[:MAX_REPLY_LEN * 2].decode("utf-16-le", errors="ignore")
 
@@ -129,9 +129,9 @@ async def cmd_status(message: Message) -> None:
         health = await api_client.health()
         await message.answer(
             "✅ Сервер доступен.\n"
-            f"Whisper: {health.get('whisper_model')} "
-            f"({health.get('whisper_device_requested')}), "
-            f"Ollama: {health.get('ollama_model')}"
+            f"Распознавание речи — Faster-Whisper {health.get('whisper_model')}.\n"
+            + ("Артефакт классификатора найден." if health.get("classifier_ready")
+               else "Артефакт классификатора отсутствует.")
         )
     except Exception:
         await message.answer("⚠️ Сервер недоступен. Запущены ли API и Celery-воркер?")
@@ -153,7 +153,7 @@ async def cmd_prompt(message: Message) -> None:
         for p in prompts
     ]
     await message.answer(
-        "Выберите роль обработки:",
+        "Что сделать с записью?",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
@@ -190,7 +190,7 @@ async def cb_prompt(callback: CallbackQuery) -> None:
     except Exception:
         name = key
     chat_prompts[callback.message.chat.id] = key
-    await callback.message.edit_text(f"Выбрана роль: {name}")
+    await callback.message.edit_text(f"Выбран режим «{name}»")
     await callback.answer()
 
 

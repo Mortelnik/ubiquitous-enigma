@@ -41,6 +41,10 @@ ensemble = [
   "pandas>=2.0",
   "pyarrow>=14",
 ]
+rubert = [
+  "torch",
+  "transformers==4.57.6",
+]
 tts-windows = [
   "pywin32>=306; sys_platform == 'win32'",
 ]

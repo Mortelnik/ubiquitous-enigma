@@ -171,6 +171,21 @@ def test_upload_errors_do_not_leave_partial_files(client, tmp_path, monkeypatch)
     assert not list(tmp_path.iterdir())
 
 
+def test_style_classification_can_run_without_summary(monkeypatch):
+    from app import worker
+
+    classification = {"label": 1, "style": "официальный", "confidence": 0.83, "model": "rubert-tiny2"}
+    monkeypatch.setattr(worker.settings, "STYLE_SUMMARY_ENABLED", False)
+    monkeypatch.setattr(worker, "classify_text", lambda text: classification)
+    monkeypatch.setattr(worker, "generate_summary", lambda *args: pytest.fail("Ollama should be skipped"))
+
+    note, result, summary_prompt = worker.analyze_transcript("Отчёт представлен комиссии.", "style_classifier")
+
+    assert result == classification
+    assert summary_prompt is None
+    assert "rubert-tiny2" in note
+
+
 def test_missing_classifier_is_explicit(client, tmp_path, monkeypatch):
     monkeypatch.setattr(main.settings, "CLASSIFIER_MODEL", tmp_path / "missing.joblib")
     response = client.post("/upload", files={"file": ("voice.ogg", b"audio")}, data={"prompt": "style_classifier"})

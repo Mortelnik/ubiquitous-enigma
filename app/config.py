@@ -79,6 +79,7 @@ class Settings:
     # ─── Ollama (генерация саммари) ──────────────────────────────────────
     OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "gemma3:12b")
     OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    STYLE_SUMMARY_ENABLED: bool = _bool(os.getenv("STYLE_SUMMARY_ENABLED"), True)
 
     # ─── API / CORS ──────────────────────────────────────────────────────
     API_HOST: str = os.getenv("API_HOST", "127.0.0.1")

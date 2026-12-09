@@ -118,3 +118,6 @@ desktop.ini
 # Логи
 *.log
 logs/
+
+# Личные материалы для защиты
+/defense-local/

@@ -1,168 +1,84 @@
 # VoiceFlow AI
 
-Классификация русскоязычных сообщений: **0 — разговорный, 1 — официальный**.
-TF-IDF + LogisticRegression и ансамбль LR + CNN без трансформеров.
-Приложение принимает аудио через веб/Telegram: FFmpeg → Faster-Whisper →
-классификатор → Ollama → заметки Obsidian.
+Telegram-бот распознаёт русскую речь и определяет её стиль — **разговорный** или **официальный**. Для распознавания используется Faster-Whisper. Стиль определяет **RuBERT-tiny2**, выбранный по macro-F1 на валидации. Краткое содержание через Ollama можно включить отдельно.
 
-- [Короткий отчёт для сдачи](DZ_03/Отчёт.md)
-- [Ноутбук](DZ_03/model.ipynb)
-- [Зафиксированные результаты эксперимента](DZ_03/results.json)
+- [Итоговый ноутбук](DZ_03/model.ipynb) содержит обучение, результаты и разбор ошибок.
+- [Метрики и параметры эксперимента](DZ_03/final_results.json) сохранены в JSON.
+- [Автоматическая расшифровка демоаудио](DZ_03/demo_transcript.md) открывается без бота.
 
-## Обучение и ноутбук
+## Быстрый запуск
 
-Нужны uv и Python 3.12. Команды выполняются из корня репозитория.
-Загрузчик получает пять файлов текстовых аннотаций Balalaika, без аудиоархивов.
-Версия источника закреплена для опубликованного эксперимента.
+Нужны Git, Docker с Compose v2 на x86-64, Telegram-токен и папка с обученной моделью. В Windows запустите Docker Desktop с Linux-контейнерами. На Linux или ВМ используйте Docker Engine с плагином Compose. Для первого прогона достаточно режима CPU.
 
-```powershell
-uv sync --locked --extra training
+```sh
+git clone https://github.com/Mortelnik/ubiquitous-enigma.git
+cd ubiquitous-enigma
+```
+
+Берите коммит, по которому сдаёте проект. Поместите **всю папку** RuBERT из полного запуска ноутбука в `models/final_eval/rubert_tiny2`. В ней должны быть `config.json`, `model.safetensors`, `tokenizer.json` и сопутствующие файлы токенизатора. Веса исключены из Git. Для переноса на другой компьютер скопируйте папку с рабочего компьютера или выгрузите её из Colab после обучения.
+
+Скопируйте шаблон в `.env.docker`. В PowerShell используйте `Copy-Item .env.docker.example .env.docker`, в Bash — `cp .env.docker.example .env.docker`. Заполните четыре поля:
+
+| Переменная | Значение |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | Токен бота из BotFather |
+| `BOT_ALLOWED_USER_IDS` | Числовые Telegram ID участников через запятую |
+| `VOICEFLOW_API_TOKEN` | Длинный случайный ключ веб-интерфейса |
+| `VOICEFLOW_BOT_API_TOKEN` | Другой длинный случайный ключ для связи бота с API |
+
+Шаблон уже выбирает RuBERT, возвращает результаты в Telegram и отключает краткое содержание в режиме классификации. Это позволяет выполнить демонстрацию без скачивания модели Ollama.
+
+```sh
+docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.storage.yml --profile bot up -d --build
+docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.storage.yml --profile bot ps
+docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.storage.yml --profile bot logs --tail 60 -f bot worker
+```
+
+Отправьте боту `/status`, затем короткое голосовое. Ответ должен назвать **стиль речи**, **модель классификации** и **модель распознавания**, а также показать фрагмент расшифровки. Полные заметки находятся в `obsidian_vault/Встречи`. На первом голосовом Whisper может скачивать веса. Успешный запуск проверьте заранее.
+
+Для GPU добавьте `-f docker-compose.gpu.yml` **перед** `-f docker-compose.storage.yml` во все команды. На Windows нужен NVIDIA-драйвер с поддержкой WSL2. На Linux Docker должен видеть GPU. Faster-Whisper использует CUDA, а RuBERT выполняет классификацию на CPU.
+
+### ВМ в Yandex Cloud
+
+Создайте Linux-ВМ x86-64, войдите по SSH и установите Docker Engine с Compose. Дальше используйте те же команды для CPU. Скопируйте на ВМ каталог весов, заполните `.env.docker` на самой ВМ и проверьте доступ из контейнеров к Telegram и Hugging Face. Запускайте только один экземпляр бота на один токен, чтобы два процесса не конкурировали за Telegram polling. Для бота входящий веб-порт не требуется. API уже привязан к `127.0.0.1:8000`; если нужен веб-интерфейс, используйте SSH-туннель `ssh -L 8000:127.0.0.1:8000 user@vm`.
+
+### Краткое содержание, прокси и диагностика
+
+- **Краткое содержание.** Включите `STYLE_SUMMARY_ENABLED=true`. Если Ollama уже работает на Windows, задайте `OLLAMA_HOST=http://host.docker.internal:11434` и укажите фактически установленную `OLLAMA_MODEL`. Для Ollama внутри Compose оставьте `OLLAMA_HOST=http://ollama:11434` и скачайте выбранную модель командой `docker compose --env-file .env.docker exec ollama ollama pull ИМЯ_МОДЕЛИ`. Роли краткого содержания из `/prompt` также используют Ollama.
+- **Telegram через прокси.** Параметр `TELEGRAM_PROXY_URL` принимает адрес работающего HTTP- или SOCKS-прокси. В Docker Desktop для прокси на Windows используйте `host.docker.internal` и его порт. Проверяйте отдельно доступ к Telegram из контейнера бота и загрузку модели Whisper из worker.
+- **Переключение классификатора.** В `.env.docker` поменяйте `CLASSIFIER_MODEL` и `UV_EXTRAS`. Для LR используйте `/app/models/style_classifier.joblib` и `audio`, для ансамбля — `/app/models/ensemble/style_ensemble.joblib` и `"audio ensemble"`, для RuBERT — значения из шаблона.
+- **Изменение окружения.** Повторите команду `up` с теми же файлами Compose, добавив `--force-recreate`. При изменении `UV_EXTRAS` требуется `--build`. Обычный рестарт не перечитывает `.env.docker`.
+- **Проверка модели.** В успешном ответе бот показывает фактическую модель. Последнюю запись worker можно проверить командой ниже.
+
+```sh
+docker compose --env-file .env.docker exec -T worker python -c "from app.reporting import read_runs; rows=read_runs(1); print(rows[0].get('classification') if rows else 'Нет завершённых обработок')"
+```
+
+## Воспроизведение эксперимента
+
+На локальном компьютере установите uv и Python 3.12. Из корня проекта выполните:
+
+```sh
+uv sync --locked --extra training --extra ensemble --extra notebook --extra rubert
 uv run --locked --extra training python -m scripts.download_balalaika --revision c39c8215542af39855943c7ca5c8845bd39650f0
 uv run --locked --extra training python -m DZ_03.model_pre
-uv run --locked --extra training python -m DZ_03.train_classifier
-uv run --locked --extra ensemble python -m DZ_03.train_ensemble --epochs 8
 ```
 
-Базовая модель: `models/style_classifier.joblib`; ансамбль:
-`models/ensemble/style_ensemble.joblib`. Отчёт нового запуска записывается в
-`models/ensemble/comparison.json` и `comparison.md`. Веса и корпус в Git не входят.
+Затем откройте `DZ_03/model.ipynb` с ядром из `.venv` и выполните ячейки обучения. Для RuBERT и CNN предпочтительна CUDA. Ноутбук экспортирует веса в `models/final_eval`. В Colab подготовка данных вынесена в отдельную ячейку. Источник, версия данных, общие выборки, сравнение моделей и метрики приведены в ноутбуке.
 
-CNN использует CUDA при наличии, иначе CPU; явно выбрать устройство можно через
-`--device cpu` или `--device cuda`. Эпоха CNN и вес ансамбля выбираются только по
-validation macro-F1, вес LR перебирается от 0 до 1 с шагом 0,05. Test используется
-для итоговой оценки. Веса разных запусков не обязаны совпадать на разных GPU;
-для сравнения сохраняйте окружение, порядок строк и исходные выборки.
+Для проверки кода:
 
-Для повторной проверки на текущем ПК используйте те же файлы в `data/processed`
-и `models/style_classifier.joblib`. Новый результат сохраните отдельно:
-
-```powershell
-uv run --locked --extra ensemble python -m DZ_03.train_ensemble --epochs 8 --batch-size 256 --seed 42 --device cuda --out models/repro/local_repeat
-```
-
-Сравните `models/repro/local_repeat/comparison.json` с `models/ensemble/comparison.json`.
-Новые метрики добавляйте в отчёт после проверки.
-
-Для ноутбука установите `uv sync --locked --extra training --extra notebook --extra ensemble`
-и выберите kernel из `.venv`. Он использует тот же код обучения, строит confusion
-matrix, выводит ошибки по доменам/длине и топ-признаки LR. Сохранённые результаты
-от 28 ноября 2026 года находятся в `DZ_03/results.json`; новые запуски не заменяют их автоматически.
-
-## Запуск приложения: Windows и Docker Desktop
-
-Нужны Docker Desktop с Linux-контейнерами/WSL2; для GPU — NVIDIA-драйвер с поддержкой WSL.
-
-```powershell
-.\scripts\docker.ps1 -Action init
-```
-
-Заполните `.env.docker`:
-
-| Поле | Назначение |
-|---|---|
-| `VOICEFLOW_API_TOKEN`, `VOICEFLOW_BOT_API_TOKEN` | Два разных API-ключа, создаются помощником |
-| `OLLAMA_MODEL` | Имя локальной модели саммаризации |
-| `TELEGRAM_BOT_TOKEN`, `BOT_ALLOWED_USER_IDS` | Токен бота и числовые ID пользователей |
-| `BOT_SEND_RESULTS=true` | Показывать стиль и фрагменты результата в Telegram |
-| `TELEGRAM_PROXY_URL` | Необязательный HTTP/SOCKS-прокси |
-
-Запуск с вебом и папкой Obsidian на Windows; затем загрузка выбранной модели Ollama:
-
-```powershell
-.\scripts\docker.ps1 -Action up -LocalVault
-.\scripts\docker.ps1 -Action pull-model
-```
-
-Для NVIDIA GPU и Telegram вместо первой команды:
-
-```powershell
-.\scripts\docker.ps1 -Action up -Gpu -LocalVault -Bot
-```
-
-Эквивалент без помощника:
-
-```powershell
-docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.gpu.yml -f docker-compose.storage.yml --profile bot up -d --build
-```
-
-При обновлении сохраняйте те же флаги `-Gpu`, `-LocalVault`, `-Bot` или файлы `-f`.
-Действия помощника: `rebuild`, `status`, `logs`, `down`. Изменения окружения требуют
-пересоздания контейнеров; обычный Restart их не применяет.
-
-Откройте `http://127.0.0.1:8000`, введите веб-ключ и загрузите запись.
-В Telegram выберите `style_classifier` через `/prompt`. При `BOT_SEND_RESULTS=false`
-бот сообщает только о сохранении. В Obsidian откройте папку `obsidian_vault`.
-Класс 0 выбирает `prompt_2`, класс 1 — `prompt_1`; другие роли работают без классификации.
-
-По умолчанию приложение использует LR. Для ансамбля в `.env.docker` задайте
-`CLASSIFIER_MODEL=/app/models/ensemble/style_ensemble.joblib` и
-`UV_EXTRAS="audio ensemble"`, затем пересоберите worker. Ансамбль предсказывает на CPU.
-Whisper на GPU использует дополнение `cuda`, которое подключает GPU Compose;
-NeMo и WhisperX выключены по умолчанию.
-
-Без Docker нужны FFmpeg, Redis и Ollama, а настройки берутся из `.env.example`.
-Запустите каждый процесс в отдельном терминале:
-
-```powershell
-uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
-uv run --locked --extra audio celery -A app.worker.app worker --loglevel=info --pool=solo --concurrency=1 --prefetch-multiplier=1
-uv run --locked python -m bot.main
-```
-
-Для worker с ансамблем добавьте `--extra ensemble` и настройте `CLASSIFIER_MODEL` в `.env`.
-
-## Эксплуатация и данные
-
-Redis задаёт общий FIFO для веба и Telegram: до 3 задач пользователя и 20 задач сервиса,
-интервал приёма 3 секунды. По умолчанию загрузка ограничена 180 секундами, ожидание —
-3600, обработка — 900; аудио — 600 секундами. Все параметры находятся в `.env.example`.
-`/queue` показывает задачи, `/cancel <номер>` запрашивает отмену. Статус
-`CANCEL_REQUESTED` означает запрос, `REVOKED` — подтверждённую остановку.
-После перезапуска бота уведомления не восстанавливаются; результаты остаются в Obsidian.
-
-- Обработка локальная; Telegram хранит исходные сообщения у себя. Для локального ввода используйте веб.
-- API опубликован на `127.0.0.1:8000`, Redis и Ollama остаются внутри Docker-сети.
-- Бот требует allowlist и отдельный API-ключ; передача результатов разрешается `BOT_SEND_RESULTS`.
-- Исходники/кэш завершённых задач удаляются через `UPLOAD_RETENTION_HOURS` (24 часа); заметки сохраняются.
-- Загружайте только доверенные `.joblib`. Данные, веса, `.env`, медиа и рабочие отчёты исключены из Git.
-
-Если заметки ранее хранились во внутреннем Docker volume, перед переходом на `-LocalVault`
-скопируйте их в пустую папку `obsidian_vault` командой
-`docker compose --env-file .env.docker cp worker:/app/obsidian_vault/. ./obsidian_vault`.
-`down -v` удаляет тома с данными.
-
-Диагностика GPU: `python -m app.gpu_check` внутри worker. Проверяйте фактическое
-устройство Whisper и признак fallback в результате. При ошибках PyAV/CTranslate2
-пересоберите worker из текущего Dockerfile. Если Telegram недоступен из Docker,
-настройте прокси через `host.docker.internal` и порт вашего прокси.
-
-## Необязательный TTS
-
-TTS-аугментация не входит в опубликованные результаты. Код сохранён для отдельного
-сравнения на неизменных validation/test:
-
-```powershell
-uv run --locked --extra training --extra tts-windows python -m scripts.tts_synth --help
-uv run --locked --extra training python -m DZ_03.compare_experiments --synthetic data/tts/run1/manifest.csv
-```
-
-Для другого TTS-движка используйте `scripts/tts-command.windows.example.json`.
-
-## Проверки и сдача
-
-```powershell
+```sh
 uv lock --check
-uv run --locked --extra ensemble pytest -q
+uv run --locked --extra ensemble --extra audio pytest -q
 git diff --check
-git status --short
 ```
 
-Тесты сгруппированы в пяти файлах: приложение, бот, аудио, обучение и очередь.
-Они не требуют работающих внешних сервисов. Без дополнения `audio` пропускается
-проверка настоящего декодирования; без `ensemble` — проверки PyTorch.
+## Перед сдачей
 
-В коммит включаются код, тесты, конфигурации, `uv.lock`, README, короткий отчёт и один
-JSON результатов. Перед коммитом проверьте `git diff --cached`.
-После push в публичный репозиторий прикрепите в ЛМС ссылку на
-[отчёт в main](https://github.com/Mortelnik/ubiquitous-enigma/blob/main/DZ_03/%D0%9E%D1%82%D1%87%D1%91%D1%82.md)
-и проверьте её без входа в GitHub.
+1. Сверьте кейс и состав в таблице команды и заполните вклад участников в разделе «Итоги» ноутбука.
+2. Зафиксируйте итоговый коммит и укажите его в разделе «Итоги» рядом со ссылкой на код сервера. Базовый коммит кода обучения указан отдельно.
+3. Откройте итоговый `.ipynb` в Colab, предоставьте доступ по ссылке и проверьте её без входа. Приложите исходное аудио или ссылку с доступом на просмотр. Полная автоматическая расшифровка уже есть в ноутбуке.
+4. На защите покажите сравнение моделей, одну ошибку и отправку короткого голосового. Покажите расшифровку и имя RuBERT в ответе.
+
+В Git входят исходники, шаблоны, ноутбук и результаты. Токены, наборы данных, веса, исходное аудио и рабочие заметки хранятся отдельно.

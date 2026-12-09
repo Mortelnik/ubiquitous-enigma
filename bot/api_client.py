@@ -65,7 +65,8 @@ async def reserve_job(user_id, chat_id, message_id, prompt_key):
 
 
 async def upload_audio(file_bytes, filename, prompt_key, job_id):
-    form = aiohttp.FormData()
+    filename = "".join(char if ord(char) >= 32 and ord(char) != 127 else "_" for char in filename)
+    form = aiohttp.FormData(quote_fields=False)
     form.add_field("file", file_bytes, filename=filename, content_type="application/octet-stream")
     form.add_field("prompt", prompt_key)
     response = await _request("POST", "/upload", data=form, headers={"X-Job-ID": job_id},

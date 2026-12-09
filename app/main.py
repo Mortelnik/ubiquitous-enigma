@@ -27,6 +27,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
+from .classifier import classifier_ready
 from .prompts import PROMPTS, get_prompt
 from .reporting import read_runs, runs_csv, summary as report_summary
 from .queueing import QueueError, dispatch_ready, get_store, public_status
@@ -162,8 +163,8 @@ def _validate_prompt(prompt: str) -> None:
         get_prompt(prompt)
     except KeyError:
         raise HTTPException(status_code=422, detail="Неизвестный промпт") from None
-    if prompt == "style_classifier" and not settings.CLASSIFIER_MODEL.is_file():
-        raise HTTPException(status_code=503, detail="Классификатор не обучен. Выполните uv run --locked --extra training python -m DZ_03.train_classifier")
+    if prompt == "style_classifier" and not classifier_ready(settings.CLASSIFIER_MODEL):
+        raise HTTPException(status_code=503, detail="Классификатор не обучен или артефакт неполон. Проверьте CLASSIFIER_MODEL.")
 
 
 @app.get("/")
@@ -177,7 +178,7 @@ async def health():
     cuda = torch_cuda_report()
     return {
         "status": "ok",
-        "classifier_ready": settings.CLASSIFIER_MODEL.is_file(),
+        "classifier_ready": classifier_ready(settings.CLASSIFIER_MODEL),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device_requested": settings.WHISPER_DEVICE,
         "whisper_compute_type": settings.WHISPER_COMPUTE_TYPE,

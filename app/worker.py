@@ -783,6 +783,11 @@ def analyze_transcript(transcript_text: str, prompt_key: str):
     summary_prompt = prompt_key
     if prompt_key == "style_classifier":
         classification = classify_text(transcript_text)
+        if not settings.STYLE_SUMMARY_ENABLED:
+            return (f"Стиль речи: {classification['style']}\n"
+                    f"Классификатор: {classification['model']}\n"
+                    f"Оценка модели: {classification['confidence']:.1%}",
+                    classification, None)
         summary_prompt = "prompt_1" if classification["label"] == 1 else "prompt_2"
     summary = generate_summary(transcript_text, summary_prompt)
     if classification:
@@ -808,7 +813,7 @@ def _process_audio(self, file_path: str, prompt_key: str):
 
         self.update_state(
             state="PROGRESS",
-            meta={"status": f"Транскрипция (Whisper, device={settings.WHISPER_DEVICE})..."},
+            meta={"status": "Распознаю речь в аудио…"},
         )
         whisper_segs, device, whisper_metrics = run_whisper(wav_path, cache_json)
 
@@ -890,7 +895,8 @@ def _process_audio(self, file_path: str, prompt_key: str):
 
         append_metrics(note_stem, metrics, prompt_name)
 
-        self.update_state(state="PROGRESS", meta={"status": f"Генерирую саммари ({prompt_key})..."})
+        self.update_state(state="PROGRESS", meta={"status": "Определяю стиль речи…"
+                          if prompt_key == "style_classifier" else "Готовлю краткое содержание…"})
         transcript_text = "\n".join(
             f"[{s['speaker']}] {s['timestamp']} {s['text']}" for s in aligned
         )
@@ -924,7 +930,9 @@ def _process_audio(self, file_path: str, prompt_key: str):
             "status": "✅ Готово!",
             "metrics": metrics,
             "transcript_preview": transcript_text[:500],
-            "summary_preview": summary[:300],
+            "summary_preview": (summary.partition("\n\n")[2] if classification else summary)[:300]
+                               if summary_prompt else "",
+            "summary_model": OLLAMA_MODEL if summary_prompt else None,
             "classification": classification,
             "summary_prompt": summary_prompt,
             "saved_notes": {"transcript": str(transcript_path.relative_to(settings.OBSIDIAN_VAULT)),
@@ -970,7 +978,8 @@ def _process_transcript_only(self, transcript_input: str, prompt_key: str, is_te
 
     prompt_name = get_prompt(prompt_key)["name"]
     try:
-        self.update_state(state="PROGRESS", meta={"status": f"Генерирую саммари ({prompt_key})..."})
+        self.update_state(state="PROGRESS", meta={"status": "Определяю стиль речи…"
+                          if prompt_key == "style_classifier" else "Готовлю краткое содержание…"})
         summary, classification, summary_prompt = analyze_transcript(transcript_text, prompt_key)
 
         self.update_state(state="PROGRESS", meta={"status": "Сохраняю саммари в Obsidian..."})
@@ -996,7 +1005,9 @@ def _process_transcript_only(self, transcript_input: str, prompt_key: str, is_te
             "status": "✅ Готово!",
             "metrics": metrics,
             "transcript_preview": transcript_text[:500],
-            "summary_preview": summary[:300],
+            "summary_preview": (summary.partition("\n\n")[2] if classification else summary)[:300]
+                               if summary_prompt else "",
+            "summary_model": OLLAMA_MODEL if summary_prompt else None,
             "classification": classification,
             "summary_prompt": summary_prompt,
             "saved_notes": {"summary": str(summary_path.relative_to(settings.OBSIDIAN_VAULT))},

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 PROMPTS: dict[str, dict] = {
     "style_classifier": {
-        "name": "🎯 Авто: стиль речи и саммари",
+        "name": "🎯 Определить стиль речи",
         "needs_summary": False,
         # Routing key for app.worker.analyze_transcript, not an LLM classifier.
         "text": "КЛАСС: определяется локальной обученной моделью.\nТранскрипт:\n{transcript}",
