@@ -10,10 +10,32 @@ from .config import settings
 
 CLASS_NAMES = {0: "разговорный", 1: "официальный"}
 RUBERT_FILES = ("config.json", "model.safetensors", "tokenizer.json")
+SPEAKER_MARKUP_RE = re.compile(
+    r"(?m)^\s*(?:\*\*\[[^\]]+\]\*\*\s*`\d{1,2}:\d{2}(?::\d{2})?`|\[[^\]]+\]\s*\d{1,2}:\d{2}(?::\d{2})?)\s*"
+)
 
 
 def classifier_ready(path: Path) -> bool:
     return path.is_file() or all((path / name).is_file() for name in RUBERT_FILES)
+
+
+def strip_transcript_markup(text: str) -> str:
+    """Remove synthetic speaker/timestamp tags injected by audio alignment."""
+    return SPEAKER_MARKUP_RE.sub("", text or "").strip()
+
+
+def configured_classifier_name(model_path: Path | None = None) -> str | None:
+    path = Path(model_path or settings.CLASSIFIER_MODEL).resolve()
+    if not classifier_ready(path):
+        return None
+    if path.is_dir():
+        return "rubert-tiny2"
+    try:
+        stat = path.stat()
+        bundle = _load_bundle(str(path), stat.st_mtime_ns, stat.st_size)
+        return bundle.get("metadata", {}).get("model_type", "tfidf-logistic-regression")
+    except Exception:
+        return None
 
 
 @lru_cache(maxsize=1)
@@ -64,7 +86,8 @@ def _load_bundle(path: str, mtime_ns: int, size: int):
 
 
 def classify_text(text: str, model_path: Path | None = None) -> dict:
-    if not preprocess(text):
+    cleaned_text = strip_transcript_markup(text)
+    if not preprocess(cleaned_text):
         raise ValueError("В транскрипте нет русскоязычной речи для классификации")
     path = Path(model_path or settings.CLASSIFIER_MODEL).resolve()
     if not classifier_ready(path):
@@ -76,14 +99,14 @@ def classify_text(text: str, model_path: Path | None = None) -> dict:
                           for stat in ((path / name).stat() for name in RUBERT_FILES))
         tokenizer, model = _load_rubert(path, signature)
         max_length = getattr(model.config, "voiceflow_max_length", 96)
-        inputs = tokenizer(text, truncation=True, max_length=max_length, return_tensors="pt")
+        inputs = tokenizer(cleaned_text, truncation=True, max_length=max_length, return_tensors="pt")
         with torch.inference_mode():
             probabilities = model(**inputs).logits.softmax(dim=-1)[0].tolist()
         model_type = "rubert-tiny2"
     else:
         stat = path.stat()
         bundle = _load_bundle(str(path), stat.st_mtime_ns, stat.st_size)
-        probabilities = bundle["pipeline"].predict_proba([text])[0]
+        probabilities = bundle["pipeline"].predict_proba([cleaned_text])[0]
         model_type = bundle.get("metadata", {}).get("model_type", "tfidf-logistic-regression")
     label = int(probabilities[1] >= 0.5)
     return {

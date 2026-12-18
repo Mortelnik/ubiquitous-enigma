@@ -30,6 +30,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger("bot")
 
 MAX_REPLY_LEN = 3500  # предел Telegram — 4096, оставляем запас
+MODEL_LABELS = {
+    "rubert-tiny2": "RuBERT-tiny2",
+    "tfidf-logistic-regression": "TF-IDF + логистическая регрессия",
+    "tfidf-lr-cnn-ensemble": "Ансамбль логистической регрессии и TextCNN",
+}
 
 # Выбранный промпт на чат: chat_id -> prompt_key.
 chat_prompts: dict[int, str] = {}
@@ -70,12 +75,7 @@ def _format_result(result: dict, prompt_name: str) -> str:
     if classification:
         lines.append(f"🏷 Стиль речи — {classification['style']}")
         model = classification.get("model")
-        names = {
-            "rubert-tiny2": "RuBERT-tiny2",
-            "tfidf-logistic-regression": "TF-IDF + логистическая регрессия",
-            "tfidf-lr-cnn-ensemble": "Ансамбль логистической регрессии и TextCNN",
-        }
-        lines.append(f"Модель классификации — {names.get(model, model) or 'название не записано'}")
+        lines.append(f"Модель классификации — {MODEL_LABELS.get(model, model) or 'название не записано'}")
         confidence = classification.get("confidence")
         if confidence is not None:
             lines.append(f"Оценка выбранного класса — {confidence:.1%}. "
@@ -127,11 +127,17 @@ async def cmd_help(message: Message) -> None:
 async def cmd_status(message: Message) -> None:
     try:
         health = await api_client.health()
+        model = health.get("classifier_model")
+        model_line = (
+            f"Классификатор — {MODEL_LABELS.get(model, model)}."
+            if health.get("classifier_ready") and model
+            else ("Артефакт классификатора найден." if health.get("classifier_ready")
+                  else "Артефакт классификатора отсутствует.")
+        )
         await message.answer(
             "✅ Сервер доступен.\n"
             f"Распознавание речи — Faster-Whisper {health.get('whisper_model')}.\n"
-            + ("Артефакт классификатора найден." if health.get("classifier_ready")
-               else "Артефакт классификатора отсутствует.")
+            + model_line
         )
     except Exception:
         await message.answer("⚠️ Сервер недоступен. Запущены ли API и Celery-воркер?")

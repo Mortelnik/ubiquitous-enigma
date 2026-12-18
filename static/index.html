@@ -268,7 +268,7 @@
         const res = await apiFetch('/health');
         if (res.ok) {
           const d = await res.json();
-          if (!d.whisper_model || !d.ollama_model) throw new Error();
+          if (!d.whisper_model || (d.style_summary_enabled !== false && !d.ollama_model)) throw new Error();
           badge.textContent = `API доступен • Классификатор: ${d.classifier_ready ? 'готов' : 'требуется обучение'}`;
           badge.className = "text-xs px-3 py-1 rounded-full font-medium bg-green-50 text-green-700";
           return;

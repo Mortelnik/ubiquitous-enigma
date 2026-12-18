@@ -27,7 +27,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
-from .classifier import classifier_ready
+from .classifier import classifier_ready, configured_classifier_name
 from .prompts import PROMPTS, get_prompt
 from .reporting import read_runs, runs_csv, summary as report_summary
 from .queueing import QueueError, dispatch_ready, get_store, public_status
@@ -179,6 +179,8 @@ async def health():
     return {
         "status": "ok",
         "classifier_ready": classifier_ready(settings.CLASSIFIER_MODEL),
+        "classifier_model": configured_classifier_name(settings.CLASSIFIER_MODEL),
+        "style_summary_enabled": settings.STYLE_SUMMARY_ENABLED,
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device_requested": settings.WHISPER_DEVICE,
         "whisper_compute_type": settings.WHISPER_COMPUTE_TYPE,

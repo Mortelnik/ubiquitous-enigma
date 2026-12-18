@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main, worker
-from app.classifier import classify_text
+from app.classifier import classify_text, strip_transcript_markup
 from DZ_03.model_pre import assert_disjoint, prepare_rows, split_dataset
 from DZ_03.train_classifier import train_and_export
 
@@ -89,8 +89,13 @@ def test_obsidian_build_md(tmp_path, monkeypatch):
     out = obsidian.save_to_obsidian("встреча", md, "_транскрипт", folder="Встречи")
     assert out.exists()
 
+    unsafe_out = obsidian.save_to_obsidian("Эфир | 12:30?", md, "_транскрипт", folder="Встречи")
+    assert unsafe_out.exists() and "|" not in unsafe_out.name and ":" not in unsafe_out.name
+
     log = obsidian.append_metrics("встреча", metrics, "👔 Для руководителя")
     assert log.exists()
+    log = obsidian.append_metrics("Эфир | 12:30", metrics, "Роль | тест")
+    assert "Эфир / 12:30" in log.read_text(encoding="utf-8")
 
 
 def test_worker_imports_and_helpers():
@@ -190,6 +195,14 @@ def test_missing_classifier_is_explicit(client, tmp_path, monkeypatch):
     monkeypatch.setattr(main.settings, "CLASSIFIER_MODEL", tmp_path / "missing.joblib")
     response = client.post("/upload", files={"file": ("voice.ogg", b"audio")}, data={"prompt": "style_classifier"})
     assert response.status_code == 503
+    health = client.get("/health").json()
+    assert health["classifier_ready"] is False and health["classifier_model"] is None
+
+
+def test_speaker_markup_does_not_bypass_russian_speech_check(tmp_path):
+    assert strip_transcript_markup("[Спикер_1] 00:00 hello world\n[Спикер_2] 01:05:12 test") == "hello world\ntest"
+    with pytest.raises(ValueError, match="русскоязычной речи"):
+        classify_text("[Спикер_1] 00:00 hello world", tmp_path / "unused.joblib")
 
 
 @pytest.mark.parametrize("route,method", [("/health", "get"), ("/report/runs", "get"),

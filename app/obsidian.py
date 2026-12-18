@@ -9,8 +9,20 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+import re
 
 from .config import settings
+
+INVALID_FILENAME_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def sanitize_note_stem(stem: str) -> str:
+    cleaned = INVALID_FILENAME_CHARS_RE.sub("_", (stem or "").strip()).strip(" .")
+    return cleaned or "note"
+
+
+def _escape_table_cell(value: object) -> str:
+    return str(value).replace("|", "/").replace("\r", " ").replace("\n", " ")
 
 
 # ─── Оценка метрик по нормам ──────────────────────────────────────────────────
@@ -177,7 +189,8 @@ def save_to_obsidian(filename_stem: str, content: str, suffix: str, folder: str 
     folder = folder or settings.OBSIDIAN_FOLDER
     target_dir = settings.OBSIDIAN_VAULT / folder
     target_dir.mkdir(parents=True, exist_ok=True)
-    out_path = target_dir / f"{filename_stem}{suffix}.md"
+    safe_stem = sanitize_note_stem(filename_stem)
+    out_path = target_dir / f"{safe_stem}{suffix}.md"
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(content)
     print(f">>> SAVED: {out_path}")
@@ -203,8 +216,8 @@ def append_metrics(stem: str, metrics: dict, prompt_name: str) -> Path:
 
     line = (
         f"| {date_str}"
-        f"| {stem}"
-        f"| {prompt_name}"
+        f"| {_escape_table_cell(stem)}"
+        f"| {_escape_table_cell(prompt_name)}"
         f"| {metrics.get('duration_min', '—')}"
         f"| {metrics.get('segments_count', '—')}"
         f"| {metrics.get('speakers_count', '—')}"
